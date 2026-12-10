@@ -10,7 +10,7 @@ import zipfile
 from collections import defaultdict
 from difflib import SequenceMatcher
 from html import escape
-from itertools import groupby, zip_longest
+from itertools import zip_longest
 from pathlib import Path
 
 from compare_methods import highlight
@@ -191,45 +191,42 @@ def fragment_sections(rows, before, after, bsl):
     ]
 
 
-def moved_fragments(rows, before, after):
-    """Pair unique, matching runs that Git reports as deleted and added."""
-    def single_side(item):
-        _, (left, right) = item
-        if left is not None and right is None:
-            return 0
-        if left is None and right is not None:
-            return 1
-        return None
-
-    runs = [defaultdict(list), defaultdict(list)]
-    source = (before, after)
-    for side, group in groupby(enumerate(rows), single_side):
-        if side is None:
+def hide_moved_fragments(rows, before, after):
+    """Use unique matching lines to locate moved portions of outside-method code."""
+    changed = [{}, {}]
+    indices = [defaultdict(list), defaultdict(list)]
+    for left, right in rows:
+        old = before[left].rstrip() if left is not None else None
+        new = after[right].rstrip() if right is not None else None
+        if old == new:
             continue
-        items = list(group)
-        first_row, first_pair = items[0]
-        last_row, last_pair = items[-1]
-        start, end = first_pair[side], last_pair[side] + 1
-        text = [line.rstrip() for line in source[side][start:end]]
-        occupied = [index for index, line in enumerate(text) if line]
-        if occupied:
-            key = tuple(text[occupied[0]:occupied[-1] + 1])
-            runs[side][key].append((first_row, last_row + 1, start, end))
+        for side, (line, text) in enumerate(((left, old), (right, new))):
+            if line is not None:
+                changed[side][line] = text
+                if text:
+                    indices[side][text].append(line)
 
-    sections = []
-    for key, old_runs in runs[0].items():
-        new_runs = runs[1].get(key, [])
-        if len(old_runs) != 1 or len(new_runs) != 1:
+    matches = [{}, {}]
+    for text, old_lines in indices[0].items():
+        new_lines = indices[1].get(text, [])
+        if len(old_lines) != 1 or len(new_lines) != 1:
             continue
-        first_old, last_old, old_start, old_end = old_runs[0]
-        first_new, last_new, new_start, new_end = new_runs[0]
-        pairs = align_lines(before[old_start:old_end], after[new_start:new_end], old_start, new_start)
-        block = section_data("Код вне методов", pairs, before, after, True)
-        block["moved"] = True
-        sections.append((first_new, block))
-        rows[first_old:last_old] = [(None, None)] * (last_old - first_old)
-        rows[first_new:last_new] = [(None, None)] * (last_new - first_new)
-    return sections
+        old, new = old_lines[0], new_lines[0]
+        if old != new and text.lstrip().casefold().startswith(("#конец", "//@")):
+            continue
+        matches[0][old], matches[1][new] = new, old
+
+    for start_old, start_new in list(matches[0].items()):
+        for step in (-1, 1):
+            old, new = start_old + step, start_new + step
+            while old in changed[0] and new in changed[1] and changed[0][old] == changed[1][new]:
+                if old in matches[0] or new in matches[1]:
+                    break
+                matches[0][old], matches[1][new] = new, old
+                old, new = old + step, new + step
+
+    for index, (left, right) in enumerate(rows):
+        rows[index] = (None if left in matches[0] else left, None if right in matches[1] else right)
 
 
 def text_sections(before, after, hunks, bsl):
@@ -250,17 +247,17 @@ def text_sections(before, after, hunks, bsl):
         tuple(index if index is not None and not owners[side][index] else None for side, index in enumerate(row))
         for row in rows
     ]
-    sections = moved_fragments(outside, before, after)
-    sections.extend(fragment_sections(outside, before, after, True))
+    hide_moved_fragments(outside, before, after)
+    sections = fragment_sections(outside, before, after, True)
     for key in touched:
         old, new = (by_name.get(key) for by_name in methods)
         starts = (old[0] if old else 0, new[0] if new else 0)
         chunks = [lines[owner[0]:owner[1] + 1] if owner else [] for lines, owner in zip(sides, (old, new))]
+        if chunks[0] == chunks[1]:
+            continue
         location = positions[1][new[0]] if new else positions[0][old[0]]
         name = (new or old)[2]
         block = section_data(name, align_lines(*chunks, *starts), before, after, True)
-        if old and new and chunks[0] == chunks[1] and positions[0][old[0]] != positions[1][new[0]]:
-            block["moved"] = True
         sections.append((location, block))
     return [section for _, section in sorted(sections, key=lambda entry: entry[0])]
 

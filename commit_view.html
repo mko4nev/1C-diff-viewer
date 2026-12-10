@@ -23,7 +23,6 @@
   #changes { flex: 1; overflow-y: auto; overflow-x: hidden; min-height: 0; }
   #changes:focus-visible { outline: 2px solid #5274a3; outline-offset: -2px; }
   .section-title { position: sticky; top: 0; z-index: 1; margin: 0; padding: 7px 14px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; background: #edf1f6; border-block: 1px solid var(--edge); }
-  .section-title small { margin-left: 8px; color: var(--quiet); font-size: inherit; font-weight: 400; }
   section:first-of-type .section-title { border-top: 0; }
   .cell { min-width: 0; display: grid; grid-template-columns: 7ch 1ch minmax(0,1fr); gap: .4em; padding-right: 6px; min-height: 1.36em; font: var(--code-size)/1.36 "Courier New", monospace; }
   .code-window { overflow: hidden; }
@@ -194,15 +193,13 @@
     if (file.binary) showBinary(file.binary);
     for (const data of file.sections || []) {
       const section = document.createElement("section");
-      const title = textBlock("h2", data.name, "section-title");
-      if (data.moved) title.append(textBlock("small", "Перемещён"));
-      section.append(title);
+      section.append(textBlock("h2", data.name, "section-title"));
       section.insertAdjacentHTML("beforeend", data.rows.map(([before, after]) =>
         '<div class="row">' + cell(before) + cell(after) + '</div>').join(""));
       changes.append(section);
     }
     if (!file.binary && !file.sections?.length && !file.eol && !file.finalNewline && !file.bom) {
-      changes.append(textBlock("p", "Текст строк совпадает.", "note"));
+      changes.append(textBlock("p", "Нет изменений для показа.", "note"));
     }
     changes.scrollTop = 0;
     scrollCode(0);

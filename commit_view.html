@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сравнение коммита</title>
+<style>
+  :root { --code-size: 13px; --code-offset: 0px; --edge: #d9dde3; --divider: #9aa4b0; --quiet: #536174; --panel: #f6f7f9; color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: #1d2631; font: 14px "Segoe UI", system-ui, sans-serif; }
+  main { display: flex; flex-direction: column; height: 100vh; height: 100dvh; min-height: 250px; }
+  header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: start; padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--edge); }
+  h1 { margin: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+  .browse, .object-picker, .pager { display: flex; align-items: center; gap: 7px; }
+  .object-picker { min-width: 0; }
+  .pager { flex: none; }
+  .pager button { width: 32px; height: 30px; border: 1px solid #bcc6d3; border-radius: 4px; background: #fff; color: inherit; font: 21px/1 "Segoe UI", sans-serif; }
+  .pager button:hover:not(:disabled) { background: #e7eff9; }
+  .pager button:disabled { opacity: .45; }
+  #position { min-width: 8ch; text-align: center; color: var(--quiet); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  select { color: inherit; font: inherit; min-width: 0; max-width: min(42vw, 420px); padding: 4px 7px; }
+  .scroll-dock, .row, .binary { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .row > :nth-child(2), .scroll-dock > :nth-child(2), .binary > :nth-child(2) { border-left: 3px solid var(--divider); }
+  #changes { flex: 1; overflow-y: auto; overflow-x: hidden; min-height: 0; }
+  #changes:focus-visible { outline: 2px solid #5274a3; outline-offset: -2px; }
+  .section-title { position: sticky; top: 0; z-index: 1; margin: 0; padding: 7px 14px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; background: #edf1f6; border-block: 1px solid var(--edge); }
+  .section-title small { margin-left: 8px; color: var(--quiet); font-size: inherit; font-weight: 400; }
+  section:first-of-type .section-title { border-top: 0; }
+  .cell { min-width: 0; display: grid; grid-template-columns: 7ch 1ch minmax(0,1fr); gap: .4em; padding-right: 6px; min-height: 1.36em; font: var(--code-size)/1.36 "Courier New", monospace; }
+  .code-window { overflow: hidden; }
+  .cell code { display: block; width: max-content; transform: translateX(var(--code-offset)); white-space: pre; tab-size: 4; font: inherit; }
+  .number, .marker { user-select: none; text-align: right; color: var(--quiet); }
+  .number { padding-right: .45em; background: #fafafa; border-right: 1px solid #e9e9e9; }
+  .keyword { color: #7f0055; font-weight: 700; }
+  .builtin { color: #a00066; }
+  .string { color: #3200ff; }
+  .comment { color: #34733d; }
+  .removed { background: #ffebee; }
+  .added { background: #e6f5e9; }
+  .indent { background: #f4f8fd; }
+  .empty { background: #f0f1f3; }
+  .scroll-dock { border-top: 1px solid var(--edge); background: var(--panel); padding-right: var(--vertical-scroll-width, 0px); }
+  .scroll-dock > label { display: block; padding: 0 7px; }
+  .horizontal { --thumb: 3px; appearance: none; display: block; width: 100%; height: 18px; margin: 0; background: transparent; }
+  .scroll-dock label:hover .horizontal, .horizontal:focus-visible, .horizontal:active { --thumb: 8px; }
+  .horizontal::-webkit-slider-thumb { appearance: none; width: var(--thumb-width, 40%); height: var(--thumb); border-radius: 5px; background: #858585; transition: height 120ms; }
+  .horizontal::-moz-range-thumb { width: var(--thumb-width, 40%); height: var(--thumb); border: 0; border-radius: 5px; background: #858585; transition: height 120ms; }
+  .horizontal:disabled { visibility: hidden; }
+  .note { margin: 0; padding: 8px 14px; color: var(--quiet); background: #fafbfc; overflow-wrap: anywhere; }
+  .binary > div { padding: 8px 14px; overflow-wrap: anywhere; }
+  .binary ul { padding-left: 20px; }
+  .binary img { display: block; max-width: 100%; min-width: 24px; height: auto; margin: 5px 0 10px; image-rendering: pixelated; }
+  @media (max-width: 680px) {
+    header { grid-template-columns: minmax(0,1fr); }
+    .browse { flex-wrap: wrap; }
+    .object-picker { flex: 1 1 230px; }
+    .pager { margin-left: auto; }
+    select { flex: 1; max-width: min(72vw, 420px); }
+    .cell { grid-template-columns: 5ch 1ch minmax(0,1fr); gap: .25em; }
+  }
+</style>
+<main>
+  <header>
+    <h1 id="subject"></h1>
+    <div class="browse">
+      <label class="object-picker" for="object">Объект <select id="object"></select></label>
+      <div class="pager" aria-label="Навигация по списку">
+        <button id="previous" type="button" aria-label="Предыдущий элемент" title="Предыдущий элемент">‹</button>
+        <output id="position" aria-live="polite"></output>
+        <button id="next" type="button" aria-label="Следующий элемент" title="Следующий элемент">›</button>
+      </div>
+    </div>
+  </header>
+  <div id="changes" tabindex="0" aria-label="Изменения файла"></div>
+  <div class="scroll-dock">
+    <label><input class="horizontal" type="range" min="0" value="0" aria-label="Прокрутить обе версии из левой панели"></label>
+    <label><input class="horizontal" type="range" min="0" value="0" aria-label="Прокрутить обе версии из правой панели"></label>
+  </div>
+</main>
+<script type="application/json" id="review-data">__COMMIT_REVIEW_DATA__</script>
+<script>
+  const byId = id => document.getElementById(id);
+  const review = JSON.parse(byId("review-data").textContent);
+  const root = document.documentElement;
+  const objectPicker = byId("object");
+  const previous = byId("previous");
+  const next = byId("next");
+  const position = byId("position");
+  const changes = byId("changes");
+  const bars = [...document.querySelectorAll(".horizontal")];
+
+  byId("subject").textContent = review.subject;
+  document.title = review.commit.slice(0, 10) + " · " + review.subject;
+  const groups = new Map();
+  const files = new Map();
+  for (const object of review.objects) {
+    if (!groups.has(object.group)) {
+      const group = document.createElement("optgroup");
+      group.label = object.group;
+      groups.set(object.group, group);
+      objectPicker.append(group);
+    }
+    for (const file of object.files) {
+      files.set(file.path, file);
+      groups.get(object.group).append(new Option(file.pickerLabel, file.path));
+    }
+  }
+
+  function cell(data) {
+    if (!data) return '<div class="cell empty"></div>';
+    const [number, kind, code] = data;
+    const marker = kind === "added" ? "+" : kind === "removed" ? "−" : "";
+    return '<div class="cell ' + kind + '"><span class="number">' + number + '</span><span class="marker">' +
+      marker + '</span><div class="code-window"><code>' + code + '</code></div></div>';
+  }
+
+  function textBlock(tag, text, className = "") {
+    const node = document.createElement(tag);
+    node.className = className;
+    node.textContent = text;
+    return node;
+  }
+
+  function showBinary(details) {
+    const pair = document.createElement("div");
+    pair.className = "binary";
+    for (const side of details) {
+      const pane = document.createElement("div");
+      if (side) {
+        pane.append(textBlock("p", side.size + " байт · " + side.sha.slice(0, 12)));
+        const list = document.createElement("ul");
+        for (const entry of side.entries) {
+          const item = textBlock("li", entry.name + " · " + entry.size + " байт · CRC " + entry.crc);
+          if (entry.image) {
+            const image = document.createElement("img");
+            image.src = entry.image;
+            image.alt = entry.name;
+            item.append(image);
+          }
+          list.append(item);
+        }
+        if (side.entries.length) pane.append(list);
+      } else {
+        pane.append(textBlock("p", "Файл отсутствует"));
+      }
+      pair.append(pane);
+    }
+    changes.append(pair);
+  }
+
+  function scrollCode(value) {
+    for (const bar of bars) bar.value = value;
+    root.style.setProperty("--code-offset", -value + "px");
+  }
+
+  function measure() {
+    root.style.setProperty("--vertical-scroll-width", changes.offsetWidth - changes.clientWidth + "px");
+    let overflow = 0;
+    let fraction = 1;
+    for (const window of changes.querySelectorAll(".code-window")) {
+      const width = window.firstElementChild.offsetWidth;
+      overflow = Math.max(overflow, width - window.clientWidth);
+      if (width) fraction = Math.min(fraction, window.clientWidth / width);
+    }
+    const offset = Math.min(bars[0].valueAsNumber, overflow);
+    for (const bar of bars) {
+      bar.max = overflow;
+      bar.disabled = overflow === 0;
+      bar.style.setProperty("--thumb-width", Math.max(24, bar.clientWidth * fraction) + "px");
+    }
+    scrollCode(offset);
+  }
+
+  function scrollToFirstChange() {
+    const row = changes.querySelector(".added, .removed, .indent")?.closest(".row");
+    if (!row) return;
+    const heading = row.closest("section").firstElementChild;
+    const viewportTop = changes.getBoundingClientRect().top;
+    const contextHeight = 2 * row.getBoundingClientRect().height;
+    const target = changes.scrollTop + row.getBoundingClientRect().top - viewportTop
+      - heading.getBoundingClientRect().height - contextHeight;
+    changes.scrollTop = Math.max(0, target);
+  }
+
+  function showFile(file, updateLink) {
+    changes.replaceChildren();
+    if (!file) {
+      changes.append(textBlock("p", "В коммите нет изменений файлов.", "note"));
+      measure();
+      return;
+    }
+    if (file.eol) changes.append(textBlock("p", "Окончания строк · " + file.eol.join(" → "), "note"));
+    if (file.finalNewline) changes.append(textBlock("p", file.finalNewline[1] ? "Добавлен перевод строки в конце файла" : "Удалён перевод строки в конце файла", "note"));
+    if (file.bom) changes.append(textBlock("p", file.bom[1] ? "Добавлен маркер UTF-8 BOM" : "Удалён маркер UTF-8 BOM", "note"));
+    if (file.binary) showBinary(file.binary);
+    for (const data of file.sections || []) {
+      const section = document.createElement("section");
+      const title = textBlock("h2", data.name, "section-title");
+      if (data.moved) title.append(textBlock("small", "Перемещён"));
+      section.append(title);
+      section.insertAdjacentHTML("beforeend", data.rows.map(([before, after]) =>
+        '<div class="row">' + cell(before) + cell(after) + '</div>').join(""));
+      changes.append(section);
+    }
+    if (!file.binary && !file.sections?.length && !file.eol && !file.finalNewline && !file.bom) {
+      changes.append(textBlock("p", "Текст строк совпадает.", "note"));
+    }
+    changes.scrollTop = 0;
+    scrollCode(0);
+    measure();
+    scrollToFirstChange();
+    if (updateLink) history.replaceState(null, "", "#" + new URLSearchParams({file: file.path}));
+  }
+
+  function selectFile(path, updateLink) {
+    const file = files.get(path);
+    objectPicker.value = file?.path || "";
+    const index = objectPicker.selectedIndex;
+    const count = objectPicker.options.length;
+    position.textContent = count ? (index + 1) + " / " + count : "";
+    previous.disabled = index <= 0;
+    next.disabled = index < 0 || index >= count - 1;
+    showFile(file, updateLink);
+  }
+
+  function followLink() {
+    const path = new URLSearchParams(location.hash.slice(1)).get("file");
+    selectFile(files.has(path) ? path : objectPicker.options[0]?.value, false);
+  }
+
+  objectPicker.addEventListener("change", () => selectFile(objectPicker.value, true));
+  previous.addEventListener("click", () => selectFile(objectPicker.options[objectPicker.selectedIndex - 1].value, true));
+  next.addEventListener("click", () => selectFile(objectPicker.options[objectPicker.selectedIndex + 1].value, true));
+  for (const bar of bars) bar.addEventListener("input", () => scrollCode(bar.valueAsNumber));
+  window.addEventListener("hashchange", followLink);
+  new ResizeObserver(measure).observe(changes);
+  followLink();
+</script>
+</html>

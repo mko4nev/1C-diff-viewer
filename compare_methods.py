@@ -95,6 +95,26 @@ def write_comparison(before, after, output, *, title, before_start=1, after_star
             new_cell = source_cell(right, new_index, after_start, new_change)
             rows.append(f"<tr>{old_cell}{new_cell}</tr>")
 
+    write_source_page(rows, output, title=title, column_titles=("Текущий метод", "Предложенный вариант"))
+
+
+def write_module(source, output, *, title, start=1):
+    lines = source.splitlines()
+    rows = [
+        f'<tr id="L{start + index}">{source_cell(lines, index, start, "")}</tr>'
+        for index in range(len(lines))
+    ]
+    write_source_page(rows, output, title=title, column_titles=(), adjustable_font=False)
+
+
+def write_source_page(rows, output, *, title, column_titles, adjustable_font=True):
+    headers = "".join(f'<th scope="col">{escape(name)}</th>' for name in column_titles)
+    column_header = f"<thead><tr>{headers}</tr></thead>" if headers else ""
+    font_control = """
+    <label for="code-size">Размер кода
+      <input id="code-size" type="range" min="10" max="22" value="13">
+      <output id="code-size-value" for="code-size">13 px</output>
+    </label>""" if adjustable_font else ""
     document = """<!doctype html>
 <html lang="ru">
 <meta charset="utf-8">
@@ -170,6 +190,7 @@ def write_comparison(before, after, output, *, title, before_start=1, after_star
   .added {{ background: var(--added); }}
   .indent {{ background: var(--indent); }}
   .empty {{ background: var(--bg); }}
+  tr:target {{ background: #e7f1fc; }}
   @media (max-width: 720px) {{
     .line {{ padding-right: 3px; gap: .3em; }}
     code {{ tab-size: 2; }}
@@ -178,21 +199,16 @@ def write_comparison(before, after, output, *, title, before_start=1, after_star
 <main>
   <header>
     <h1>{title}</h1>
-    <label for="code-size">Размер кода
-      <input id="code-size" type="range" min="10" max="22" value="13">
-      <output id="code-size-value" for="code-size">13 px</output>
-    </label>
+    {font_control}
   </header>
-  <table id="comparison" aria-label="Сравнение исходного кода">
-    <thead>
-      <tr><th scope="col">Текущий метод</th><th scope="col">Предложенный вариант</th></tr>
-    </thead>
+  <table id="comparison" aria-label="{table_label}">
+    {column_header}
     <tbody>
 {rows}
     </tbody>
   </table>
   <div class="scroll-dock">
-    <input id="horizontal-scroll" class="horizontal-scroll" type="range" min="0" max="0" value="0" aria-label="Горизонтальная прокрутка обеих колонок">
+    <input id="horizontal-scroll" class="horizontal-scroll" type="range" min="0" max="0" value="0" aria-label="Горизонтальная прокрутка кода">
   </div>
 </main>
 <script>
@@ -231,20 +247,34 @@ def write_comparison(before, after, output, *, title, before_start=1, after_star
     updateScrollbar();
   }}
 
-  size.addEventListener("input", updateCodeSize);
+  size?.addEventListener("input", updateCodeSize);
   scrollbar.addEventListener("input", scrollCode);
   new ResizeObserver(updateScrollbar).observe(comparison);
-  updateCodeSize();
+  updateScrollbar();
 </script>
 </html>
 """
-    output.write_text(document.format(title=escape(title), rows="\n".join(rows)), encoding="utf-8")
+    output.write_text(document.format(
+        title=escape(title), rows="\n".join(rows), column_header=column_header, font_control=font_control,
+        table_label="Сравнение исходного кода" if headers else "Исходный код модуля",
+    ), encoding="utf-8")
 
 
 def main():
     if sys.argv[1:2] == ["commit"]:
         from compare_commit import main as compare_commit
         compare_commit(sys.argv[2:])
+        return
+    if sys.argv[1:2] == ["view"]:
+        parser = argparse.ArgumentParser(description="Просмотр модуля BSL.")
+        parser.add_argument("source", type=Path)
+        parser.add_argument("output", type=Path)
+        parser.add_argument("--title")
+        args = parser.parse_args(sys.argv[2:])
+        write_module(
+            args.source.read_text(encoding="utf-8-sig"), args.output,
+            title=args.title or f"{args.source.parent.name} · {args.source.name}",
+        )
         return
 
     parser = argparse.ArgumentParser(description=__doc__)

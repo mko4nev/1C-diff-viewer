@@ -159,17 +159,12 @@ def write_module(source, output, *, title, start=1, target_line=None):
         f'<tr id="L{start + index}">{source_cell(lines, index, start, "")}</tr>'
         for index in range(len(lines))
     ]
-    write_source_page(rows, output, title=title, column_titles=(), adjustable_font=False, target_line=target_line)
+    write_source_page(rows, output, title=title, column_titles=(), target_line=target_line)
 
 
-def write_source_page(rows, output, *, title, column_titles, adjustable_font=True, target_line=None):
+def write_source_page(rows, output, *, title, column_titles, target_line=None):
     headers = "".join(f'<th scope="col">{escape(name)}</th>' for name in column_titles)
     column_header = f"<thead><tr>{headers}</tr></thead>" if headers else ""
-    font_control = """
-    <label for="code-size">Размер кода
-      <input id="code-size" type="range" min="10" max="22" value="13">
-      <output id="code-size-value" for="code-size">13 px</output>
-    </label>""" if adjustable_font else ""
     document = """<!doctype html>
 <html lang="ru">
 <meta charset="utf-8">
@@ -193,9 +188,6 @@ def write_source_page(rows, output, *, title, column_titles, adjustable_font=Tru
   main {{ max-width: 1840px; margin: auto; padding: clamp(12px, 2.4vw, 36px); }}
   header {{ display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 12px; }}
   h1 {{ margin: 0; color: #4b4b4b; font-size: clamp(17px, 2vw, 21px); overflow-wrap: anywhere; }}
-  label {{ display: inline-flex; align-items: center; gap: 8px; }}
-  input[type="range"] {{ width: 104px; accent-color: #535e6b; }}
-  output {{ min-width: 4ch; font-variant-numeric: tabular-nums; }}
   table {{ width: 100%; table-layout: fixed; border-spacing: 0; background: var(--surface); border: 1px solid var(--border); }}
   thead {{ position: sticky; top: 0; z-index: 1; background: #fafafa; }}
   th {{ text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); }}
@@ -225,7 +217,6 @@ def write_source_page(rows, output, *, title, column_titles, adjustable_font=Tru
 <main>
   <header>
     <h1>{title}</h1>
-    {font_control}
   </header>
   <table id="comparison" aria-label="{table_label}" data-target-line="{target}">
     {column_header}
@@ -236,20 +227,10 @@ def write_source_page(rows, output, *, title, column_titles, adjustable_font=Tru
   {scrollbars}
 </main>
 <script>
-  const size = document.getElementById("code-size");
-  const sizeValue = document.getElementById("code-size-value");
 {scrollbar_script}
   const comparison = document.getElementById("comparison");
   const horizontal = connectHorizontalScroll(comparison, document.querySelector(".scroll-dock"));
 
-  function updateCodeSize() {{
-    const pixels = size.value + "px";
-    document.documentElement.style.setProperty("--code-size", pixels);
-    sizeValue.value = size.value + " px";
-    horizontal.measure();
-  }}
-
-  size?.addEventListener("input", updateCodeSize);
   new ResizeObserver(horizontal.measure).observe(comparison);
   horizontal.measure();
 
@@ -270,7 +251,7 @@ def write_source_page(rows, output, *, title, column_titles, adjustable_font=Tru
 </html>
 """
     output.write_text(document.format(
-        title=escape(title), rows="\n".join(rows), column_header=column_header, font_control=font_control,
+        title=escape(title), rows="\n".join(rows), column_header=column_header,
         table_label="Сравнение исходного кода" if headers else "Исходный код модуля",
         target=f"L{target_line}" if target_line is not None else "",
         scrollbars=scrollbar_controls(bool(headers)), scrollbar_style=SCROLLBAR_STYLE,

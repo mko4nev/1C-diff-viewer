@@ -25,40 +25,42 @@ CONTINUED_STRING = re.compile(r'^\s*\|' + QUOTED_TEXT)
 
 SCROLLBAR_STYLE = """
 .scroll-dock { display: grid; grid-template-columns: repeat(var(--scroll-columns), minmax(0, 1fr)); background: #f0f0f0; }
-.scroll-dock > label { display: block; min-width: 0; padding: 0 8px; }
-.scroll-dock > label + label { border-left: 3px solid #9aa4b0; }
-.horizontal-scroll { --thumb-height: 3px; appearance: none; display: block; width: 100%; height: 18px; margin: 0; background: transparent; }
-.scroll-dock label:hover .horizontal-scroll, .horizontal-scroll:focus-visible, .horizontal-scroll:active { --thumb-height: 8px; }
-.horizontal-scroll::-webkit-slider-runnable-track { height: 18px; }
-.horizontal-scroll::-webkit-slider-thumb { appearance: none; width: var(--thumb-width, 40%); height: var(--thumb-height); margin-top: calc((18px - var(--thumb-height)) / 2); border-radius: 5px; background: #858585; transition: height 120ms, margin-top 120ms; }
-.horizontal-scroll::-moz-range-thumb { width: var(--thumb-width, 40%); height: var(--thumb-height); border: 0; border-radius: 5px; background: #858585; transition: height 120ms; }
-.horizontal-scroll:disabled { visibility: hidden; }
+.scroll-dock > div { min-width: 0; padding: 0 8px; }
+.scroll-dock > div + div { border-left: 3px solid #9aa4b0; }
+.horizontal-scroll { width: 100%; height: 18px; overflow-x: scroll; overflow-y: hidden; }
+.horizontal-scroll > div { height: 1px; }
+.horizontal-scroll[aria-hidden="true"] { visibility: hidden; }
+.horizontal-scroll::-webkit-scrollbar { height: 17px; }
+.horizontal-scroll::-webkit-scrollbar-thumb { border: solid transparent; border-width: 7px 0; border-radius: 8px; background: #858585; background-clip: padding-box; }
+.horizontal-scroll:is(:hover, :focus-visible)::-webkit-scrollbar-thumb { border-width: 5px 0; }
+@supports not selector(::-webkit-scrollbar) {
+  .horizontal-scroll { scrollbar-width: thin; scrollbar-color: #858585 transparent; }
+}
 """
 
 SCROLLBAR_SCRIPT = """
 function connectHorizontalScroll(code, dock) {
   const bars = [...dock.querySelectorAll(".horizontal-scroll")];
   function set(value) {
-    for (const bar of bars) bar.value = value;
+    for (const bar of bars) {
+      if (bar.scrollLeft !== value) bar.scrollLeft = value;
+    }
     code.style.setProperty("--code-offset", -value + "px");
   }
   function measure() {
     let overflow = 0;
-    let fraction = 1;
     for (const window of code.querySelectorAll(".code-window")) {
-      const width = window.firstElementChild.offsetWidth;
-      overflow = Math.max(overflow, width - window.clientWidth);
-      if (width) fraction = Math.min(fraction, window.clientWidth / width);
+      overflow = Math.max(overflow, window.firstElementChild.scrollWidth - window.clientWidth);
     }
-    const offset = Math.min(bars[0].valueAsNumber, overflow);
+    const offset = Math.min(bars[0].scrollLeft, overflow);
     for (const bar of bars) {
-      bar.max = overflow;
-      bar.disabled = overflow === 0;
-      bar.style.setProperty("--thumb-width", Math.max(24, bar.clientWidth * fraction) + "px");
+      bar.firstElementChild.style.width = bar.clientWidth + overflow + "px";
+      bar.tabIndex = overflow ? 0 : -1;
+      bar.setAttribute("aria-hidden", String(overflow === 0));
     }
     set(offset);
   }
-  for (const bar of bars) bar.addEventListener("input", () => set(bar.valueAsNumber));
+  for (const bar of bars) bar.addEventListener("scroll", () => set(bar.scrollLeft), {passive: true});
   return {measure, set};
 }
 """
@@ -70,8 +72,8 @@ def scrollbar_controls(two_columns):
         if two_columns else ("Горизонтальная прокрутка кода",)
     )
     controls = "\n".join(
-        '<label><input class="horizontal-scroll" type="range" min="0" max="0" value="0" '
-        f'aria-label="{label}"></label>'
+        f'<div><div class="horizontal-scroll" tabindex="0" role="region" aria-label="{label}">'
+        '<div aria-hidden="true"></div></div></div>'
         for label in labels
     )
     return f'<div class="scroll-dock" style="--scroll-columns: {len(labels)}">\n{controls}\n</div>'

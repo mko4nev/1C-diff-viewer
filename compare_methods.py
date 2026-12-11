@@ -23,6 +23,59 @@ QUOTED_TEXT = r'(?:[^"]|"")*(?:"|$)'
 TOKENS = re.compile(r'//.*|"' + QUOTED_TEXT + r'|[^\W\d]\w*')
 CONTINUED_STRING = re.compile(r'^\s*\|' + QUOTED_TEXT)
 
+SCROLLBAR_STYLE = """
+.scroll-dock { display: grid; grid-template-columns: repeat(var(--scroll-columns), minmax(0, 1fr)); background: #f0f0f0; }
+.scroll-dock > label { display: block; min-width: 0; padding: 0 8px; }
+.scroll-dock > label + label { border-left: 3px solid #9aa4b0; }
+.horizontal-scroll { --thumb-height: 3px; appearance: none; display: block; width: 100%; height: 18px; margin: 0; background: transparent; }
+.scroll-dock label:hover .horizontal-scroll, .horizontal-scroll:focus-visible, .horizontal-scroll:active { --thumb-height: 8px; }
+.horizontal-scroll::-webkit-slider-runnable-track { height: 18px; }
+.horizontal-scroll::-webkit-slider-thumb { appearance: none; width: var(--thumb-width, 40%); height: var(--thumb-height); margin-top: calc((18px - var(--thumb-height)) / 2); border-radius: 5px; background: #858585; transition: height 120ms, margin-top 120ms; }
+.horizontal-scroll::-moz-range-thumb { width: var(--thumb-width, 40%); height: var(--thumb-height); border: 0; border-radius: 5px; background: #858585; transition: height 120ms; }
+.horizontal-scroll:disabled { visibility: hidden; }
+"""
+
+SCROLLBAR_SCRIPT = """
+function connectHorizontalScroll(code, dock) {
+  const bars = [...dock.querySelectorAll(".horizontal-scroll")];
+  function set(value) {
+    for (const bar of bars) bar.value = value;
+    code.style.setProperty("--code-offset", -value + "px");
+  }
+  function measure() {
+    let overflow = 0;
+    let fraction = 1;
+    for (const window of code.querySelectorAll(".code-window")) {
+      const width = window.firstElementChild.offsetWidth;
+      overflow = Math.max(overflow, width - window.clientWidth);
+      if (width) fraction = Math.min(fraction, window.clientWidth / width);
+    }
+    const offset = Math.min(bars[0].valueAsNumber, overflow);
+    for (const bar of bars) {
+      bar.max = overflow;
+      bar.disabled = overflow === 0;
+      bar.style.setProperty("--thumb-width", Math.max(24, bar.clientWidth * fraction) + "px");
+    }
+    set(offset);
+  }
+  for (const bar of bars) bar.addEventListener("input", () => set(bar.valueAsNumber));
+  return {measure, set};
+}
+"""
+
+
+def scrollbar_controls(two_columns):
+    labels = (
+        ("Прокрутить обе версии из левой панели", "Прокрутить обе версии из правой панели")
+        if two_columns else ("Горизонтальная прокрутка кода",)
+    )
+    controls = "\n".join(
+        '<label><input class="horizontal-scroll" type="range" min="0" max="0" value="0" '
+        f'aria-label="{label}"></label>'
+        for label in labels
+    )
+    return f'<div class="scroll-dock" style="--scroll-columns: {len(labels)}">\n{controls}\n</div>'
+
 
 def highlight(line):
     parts = []
@@ -146,37 +199,8 @@ def write_source_page(rows, output, *, title, column_titles, adjustable_font=Tru
   table {{ width: 100%; table-layout: fixed; border-spacing: 0; background: var(--surface); border: 1px solid var(--border); }}
   thead {{ position: sticky; top: 0; z-index: 1; background: #fafafa; }}
   th {{ text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); }}
-  .scroll-dock {{ position: sticky; bottom: 0; z-index: 2; padding: 0 8px; background: #f0f0f0; border: 1px solid var(--border); border-top: 0; }}
-  input.horizontal-scroll {{
-    --thumb-height: 3px;
-    appearance: none;
-    display: block;
-    width: 100%;
-    height: 17px;
-    margin: 0;
-    background: transparent;
-  }}
-  .scroll-dock:hover input.horizontal-scroll, input.horizontal-scroll:focus-visible, input.horizontal-scroll:active {{ --thumb-height: 8px; }}
-  input.horizontal-scroll::-webkit-slider-runnable-track {{ height: 17px; }}
-  input.horizontal-scroll::-moz-range-track {{ height: 17px; }}
-  input.horizontal-scroll::-webkit-slider-thumb {{
-    appearance: none;
-    width: var(--thumb-width, 40%);
-    height: var(--thumb-height);
-    margin-top: calc((17px - var(--thumb-height)) / 2);
-    background: #858585;
-    border-radius: 5px;
-    transition: height 120ms ease, margin-top 120ms ease;
-  }}
-  input.horizontal-scroll::-moz-range-thumb {{
-    width: var(--thumb-width, 40%);
-    height: var(--thumb-height);
-    background: #858585;
-    border: 0;
-    border-radius: 5px;
-    transition: height 120ms ease;
-  }}
-  input.horizontal-scroll:disabled {{ visibility: hidden; }}
+  {scrollbar_style}
+  .scroll-dock {{ position: sticky; bottom: 0; z-index: 2; border: 1px solid var(--border); border-top: 0; }}
   td {{ padding: 0; vertical-align: top; }}
   td + td, th + th {{ border-left: 3px solid #9aa4b0; }}
   .line {{ display: grid; grid-template-columns: minmax(4ch, auto) 1ch minmax(0, 1fr); gap: .45em; min-height: 1.34em; padding: 0 7px 0 0; font: var(--code-size)/1.28 "Courier New", monospace; }}
@@ -209,50 +233,25 @@ def write_source_page(rows, output, *, title, column_titles, adjustable_font=Tru
 {rows}
     </tbody>
   </table>
-  <div class="scroll-dock">
-    <input id="horizontal-scroll" class="horizontal-scroll" type="range" min="0" max="0" value="0" aria-label="Горизонтальная прокрутка кода">
-  </div>
+  {scrollbars}
 </main>
 <script>
   const size = document.getElementById("code-size");
   const sizeValue = document.getElementById("code-size-value");
-  const scrollbar = document.getElementById("horizontal-scroll");
+{scrollbar_script}
   const comparison = document.getElementById("comparison");
-  const codeWindows = comparison.querySelectorAll(".code-window");
-
-  function scrollCode() {{
-    comparison.style.setProperty("--code-offset", -scrollbar.valueAsNumber + "px");
-  }}
-
-  function updateScrollbar() {{
-    let overflow = 0;
-    let visibleFraction = 1;
-    for (const window of codeWindows) {{
-      const lineWidth = window.firstElementChild.offsetWidth;
-      const visibleWidth = window.clientWidth;
-      overflow = Math.max(overflow, lineWidth - visibleWidth);
-      if (lineWidth > 0) {{
-        visibleFraction = Math.min(visibleFraction, visibleWidth / lineWidth);
-      }}
-    }}
-    scrollbar.max = overflow;
-    scrollbar.disabled = overflow === 0;
-    const thumbWidth = Math.max(24, scrollbar.clientWidth * visibleFraction);
-    scrollbar.style.setProperty("--thumb-width", thumbWidth + "px");
-    scrollCode();
-  }}
+  const horizontal = connectHorizontalScroll(comparison, document.querySelector(".scroll-dock"));
 
   function updateCodeSize() {{
     const pixels = size.value + "px";
     document.documentElement.style.setProperty("--code-size", pixels);
     sizeValue.value = size.value + " px";
-    updateScrollbar();
+    horizontal.measure();
   }}
 
   size?.addEventListener("input", updateCodeSize);
-  scrollbar.addEventListener("input", scrollCode);
-  new ResizeObserver(updateScrollbar).observe(comparison);
-  updateScrollbar();
+  new ResizeObserver(horizontal.measure).observe(comparison);
+  horizontal.measure();
 
   let highlightedLine = null;
   function revealTargetLine() {{
@@ -274,6 +273,8 @@ def write_source_page(rows, output, *, title, column_titles, adjustable_font=Tru
         title=escape(title), rows="\n".join(rows), column_header=column_header, font_control=font_control,
         table_label="Сравнение исходного кода" if headers else "Исходный код модуля",
         target=f"L{target_line}" if target_line is not None else "",
+        scrollbars=scrollbar_controls(bool(headers)), scrollbar_style=SCROLLBAR_STYLE,
+        scrollbar_script=SCROLLBAR_SCRIPT,
     ), encoding="utf-8")
 
 

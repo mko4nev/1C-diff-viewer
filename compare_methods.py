@@ -98,16 +98,18 @@ def write_comparison(before, after, output, *, title, before_start=1, after_star
     write_source_page(rows, output, title=title, column_titles=("Текущий метод", "Предложенный вариант"))
 
 
-def write_module(source, output, *, title, start=1):
+def write_module(source, output, *, title, start=1, target_line=None):
     lines = source.splitlines()
+    if target_line is not None and not start <= target_line < start + len(lines):
+        raise ValueError(f"Строки {target_line} нет в модуле.")
     rows = [
         f'<tr id="L{start + index}">{source_cell(lines, index, start, "")}</tr>'
         for index in range(len(lines))
     ]
-    write_source_page(rows, output, title=title, column_titles=(), adjustable_font=False)
+    write_source_page(rows, output, title=title, column_titles=(), adjustable_font=False, target_line=target_line)
 
 
-def write_source_page(rows, output, *, title, column_titles, adjustable_font=True):
+def write_source_page(rows, output, *, title, column_titles, adjustable_font=True, target_line=None):
     headers = "".join(f'<th scope="col">{escape(name)}</th>' for name in column_titles)
     column_header = f"<thead><tr>{headers}</tr></thead>" if headers else ""
     font_control = """
@@ -190,7 +192,7 @@ def write_source_page(rows, output, *, title, column_titles, adjustable_font=Tru
   .added {{ background: var(--added); }}
   .indent {{ background: var(--indent); }}
   .empty {{ background: var(--bg); }}
-  tr:target {{ background: #e7f1fc; }}
+  tr.target-line {{ background: #e7f1fc; }}
   @media (max-width: 720px) {{
     .line {{ padding-right: 3px; gap: .3em; }}
     code {{ tab-size: 2; }}
@@ -201,7 +203,7 @@ def write_source_page(rows, output, *, title, column_titles, adjustable_font=Tru
     <h1>{title}</h1>
     {font_control}
   </header>
-  <table id="comparison" aria-label="{table_label}">
+  <table id="comparison" aria-label="{table_label}" data-target-line="{target}">
     {column_header}
     <tbody>
 {rows}
@@ -252,10 +254,15 @@ def write_source_page(rows, output, *, title, column_titles, adjustable_font=Tru
   new ResizeObserver(updateScrollbar).observe(comparison);
   updateScrollbar();
 
+  let highlightedLine = null;
   function revealTargetLine() {{
-    const anchor = location.hash.slice(1);
-    if (!/^L[0-9]+$/.test(anchor)) return;
-    document.getElementById(anchor)?.scrollIntoView({{block: "center"}});
+    const anchor = location.hash.slice(1) || comparison.dataset.targetLine;
+    const line = /^L[0-9]+$/.test(anchor) ? document.getElementById(anchor) : null;
+    highlightedLine?.classList.remove("target-line");
+    highlightedLine = line;
+    if (!line) return;
+    line.classList.add("target-line");
+    line.scrollIntoView({{block: "center"}});
   }}
 
   window.addEventListener("hashchange", revealTargetLine);
@@ -266,6 +273,7 @@ def write_source_page(rows, output, *, title, column_titles, adjustable_font=Tru
     output.write_text(document.format(
         title=escape(title), rows="\n".join(rows), column_header=column_header, font_control=font_control,
         table_label="Сравнение исходного кода" if headers else "Исходный код модуля",
+        target=f"L{target_line}" if target_line is not None else "",
     ), encoding="utf-8")
 
 
@@ -279,11 +287,16 @@ def main():
         parser.add_argument("source", type=Path)
         parser.add_argument("output", type=Path)
         parser.add_argument("--title")
+        parser.add_argument("--line", type=int, help="Подсветить указанную строку при открытии")
         args = parser.parse_args(sys.argv[2:])
-        write_module(
-            args.source.read_text(encoding="utf-8-sig"), args.output,
-            title=args.title or f"{args.source.parent.name} · {args.source.name}",
-        )
+        try:
+            write_module(
+                args.source.read_text(encoding="utf-8-sig"), args.output,
+                title=args.title or f"{args.source.parent.name} · {args.source.name}",
+                target_line=args.line,
+            )
+        except ValueError as error:
+            parser.error(str(error))
         return
 
     parser = argparse.ArgumentParser(description=__doc__)

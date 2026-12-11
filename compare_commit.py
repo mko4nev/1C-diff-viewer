@@ -13,7 +13,7 @@ from html import escape
 from itertools import zip_longest
 from pathlib import Path
 
-from compare_methods import highlight
+from compare_methods import SCROLLBAR_SCRIPT, SCROLLBAR_STYLE, highlight, scrollbar_controls
 
 
 START = re.compile(r"^\s*(?:Процедура|Функция)\s+(\w+)\s*\(", re.I)
@@ -376,6 +376,9 @@ def main(argv=None):
     review = build_review(git, parent, commit)
     template = Path(__file__).with_name("commit_view.html").read_text(encoding="utf-8")
     payload = json.dumps(review, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
+    template = template.replace("__SCROLLBAR_STYLE__", SCROLLBAR_STYLE)
+    template = template.replace("__SCROLLBAR_SCRIPT__", SCROLLBAR_SCRIPT)
+    template = template.replace("__SCROLLBAR_CONTROLS__", scrollbar_controls(two_columns=True))
     args.output.write_text(template.replace("__COMMIT_REVIEW_DATA__", payload), encoding="utf-8")
     print(f"{review['count']} files, {len(review['objects'])} objects")
 

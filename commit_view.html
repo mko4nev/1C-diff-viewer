@@ -12,12 +12,22 @@
   h1 { margin: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
   .browse, .object-picker, .pager { display: flex; align-items: center; gap: 7px; }
   .object-picker { min-width: 0; }
+  .object-popup { position: relative; min-width: 0; }
+  #object { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: min(34vw, 420px); padding: 5px 8px; color: inherit; background: #fff; border: 1px solid #bcc6d3; border-radius: 4px; font: 12px/1.4 "Segoe UI", sans-serif; text-align: left; }
+  #object-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #object-options { position: absolute; top: calc(100% + 3px); right: 0; z-index: 3; width: min(680px, calc(100vw - 155px)); max-height: min(60vh, 420px); overflow: auto; padding: 4px 0; background: #fff; border: 1px solid #bcc6d3; border-radius: 4px; box-shadow: 0 4px 14px #1d263120; font: 12px/1.45 "Segoe UI", sans-serif; }
+  .metadata-kind { color: #606d7c; }
+  .metadata-name { font-weight: 600; }
+  .metadata-detail { color: #345777; }
+  .option-group { padding: 5px 9px 2px; color: var(--quiet); font-weight: 600; }
+  .file-option { padding: 4px 9px; overflow-wrap: anywhere; cursor: pointer; }
+  .file-option[aria-selected="true"] { background: #f0f5fb; }
+  .file-option.active, .file-option:hover { background: #dce9f9; }
   .pager { flex: none; }
   .pager button { width: 32px; height: 30px; border: 1px solid #bcc6d3; border-radius: 4px; background: #fff; color: inherit; font: 21px/1 "Segoe UI", sans-serif; }
   .pager button:hover:not(:disabled) { background: #e7eff9; }
   .pager button:disabled { opacity: .45; }
   #position { min-width: 8ch; text-align: center; color: var(--quiet); white-space: nowrap; font-variant-numeric: tabular-nums; }
-  select { color: inherit; font: inherit; min-width: 0; max-width: min(42vw, 420px); padding: 4px 7px; }
   .scroll-dock, .row, .binary { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
   .row > :nth-child(2), .scroll-dock > :nth-child(2), .binary > :nth-child(2) { border-left: 3px solid var(--divider); }
   #changes { flex: 1; overflow-y: auto; overflow-x: hidden; min-height: 0; }
@@ -53,7 +63,9 @@
     .browse { flex-wrap: wrap; }
     .object-picker { flex: 1 1 230px; }
     .pager { margin-left: auto; }
-    select { flex: 1; max-width: min(72vw, 420px); }
+    .object-popup { flex: 1; }
+    #object { width: 100%; }
+    #object-options { left: 0; right: auto; width: calc(100vw - 85px); }
     .cell { grid-template-columns: 5ch 1ch minmax(0,1fr); gap: .25em; }
   }
 </style>
@@ -61,7 +73,15 @@
   <header>
     <h1 id="subject"></h1>
     <div class="browse">
-      <label class="object-picker" for="object">Объект <select id="object"></select></label>
+      <div class="object-picker">
+        <span id="object-label">Объект</span>
+        <div class="object-popup">
+          <button id="object" type="button" role="combobox" aria-labelledby="object-label object-value" aria-controls="object-options" aria-expanded="false">
+            <span id="object-value"></span><span aria-hidden="true">⌄</span>
+          </button>
+          <div id="object-options" role="listbox" aria-labelledby="object-label" hidden></div>
+        </div>
+      </div>
       <div class="pager" aria-label="Навигация по списку">
         <button id="previous" type="button" aria-label="Предыдущий элемент" title="Предыдущий элемент">‹</button>
         <output id="position" aria-live="polite"></output>
@@ -81,6 +101,8 @@
   const review = JSON.parse(byId("review-data").textContent);
   const root = document.documentElement;
   const objectPicker = byId("object");
+  const listbox = byId("object-options");
+  const objectValue = byId("object-value");
   const previous = byId("previous");
   const next = byId("next");
   const position = byId("position");
@@ -90,17 +112,50 @@
   byId("subject").textContent = review.subject;
   document.title = review.commit.slice(0, 10) + " · " + review.subject;
   const groups = new Map();
-  const files = new Map();
-  for (const object of review.objects) {
+  const files = [];
+  const options = [];
+  const fileIndices = new Map();
+  let selected = -1;
+  let active = -1;
+  let search = "";
+  let lastTyped = 0;
+
+  function labelParts(label) {
+    const [kind, name, ...detail] = label.split(".");
+    return name ? [
+      textBlock("span", kind + ".", "metadata-kind"),
+      textBlock("span", name, "metadata-name"),
+      ...(detail.length ? [textBlock("span", "." + detail.join("."), "metadata-detail")] : []),
+    ] : [textBlock("span", kind, "metadata-name")];
+  }
+
+  const configuration = review.objects.filter(object => object.group === "Конфигурация");
+  const otherObjects = review.objects.filter(object => object.group !== "Конфигурация");
+  for (const object of [...configuration, ...otherObjects]) {
     if (!groups.has(object.group)) {
-      const group = document.createElement("optgroup");
-      group.label = object.group;
+      const group = document.createElement("div");
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-label", object.group);
+      if (object.group !== "Конфигурация") {
+        const heading = textBlock("div", object.group, "option-group");
+        heading.setAttribute("aria-hidden", "true");
+        group.append(heading);
+      }
       groups.set(object.group, group);
-      objectPicker.append(group);
+      listbox.append(group);
     }
     for (const file of object.files) {
-      files.set(file.path, file);
-      groups.get(object.group).append(new Option(file.pickerLabel, file.path));
+      const index = files.length;
+      fileIndices.set(file.path, index);
+      files.push(file);
+      const option = textBlock("div", "", "file-option");
+      option.id = "file-option-" + index;
+      option.setAttribute("role", "option");
+      option.setAttribute("aria-selected", "false");
+      option.append(...labelParts(file.pickerLabel));
+      option.addEventListener("click", () => { selectFile(index, true); closePicker(); });
+      groups.get(object.group).append(option);
+      options.push(option);
     }
   }
 
@@ -208,25 +263,79 @@
     if (updateLink) history.replaceState(null, "", "#" + new URLSearchParams({file: file.path}));
   }
 
-  function selectFile(path, updateLink) {
-    const file = files.get(path);
-    objectPicker.value = file?.path || "";
-    const index = objectPicker.selectedIndex;
-    const count = objectPicker.options.length;
-    position.textContent = count ? (index + 1) + " / " + count : "";
-    previous.disabled = index <= 0;
-    next.disabled = index < 0 || index >= count - 1;
+  function selectFile(index, updateLink) {
+    options[selected]?.setAttribute("aria-selected", "false");
+    selected = index;
+    options[selected]?.setAttribute("aria-selected", "true");
+    const file = files[selected];
+    objectValue.replaceChildren(...(file ? labelParts(file.pickerLabel) : []));
+    objectPicker.disabled = !files.length;
+    objectPicker.title = file?.pickerLabel || "";
+    position.textContent = file ? (selected + 1) + " / " + files.length : "";
+    previous.disabled = selected <= 0;
+    next.disabled = selected < 0 || selected >= files.length - 1;
     showFile(file, updateLink);
   }
 
   function followLink() {
     const path = new URLSearchParams(location.hash.slice(1)).get("file");
-    selectFile(files.has(path) ? path : objectPicker.options[0]?.value, false);
+    closePicker();
+    selectFile(fileIndices.get(path) ?? (files.length ? 0 : -1), false);
   }
 
-  objectPicker.addEventListener("change", () => selectFile(objectPicker.value, true));
-  previous.addEventListener("click", () => selectFile(objectPicker.options[objectPicker.selectedIndex - 1].value, true));
-  next.addEventListener("click", () => selectFile(objectPicker.options[objectPicker.selectedIndex + 1].value, true));
+  function highlightOption(index) {
+    options[active]?.classList.remove("active");
+    active = Math.min(Math.max(index, 0), options.length - 1);
+    const option = options[active];
+    option.classList.add("active");
+    objectPicker.setAttribute("aria-activedescendant", option.id);
+    option.scrollIntoView({block: "nearest"});
+  }
+
+  function openPicker() {
+    listbox.hidden = false;
+    objectPicker.setAttribute("aria-expanded", "true");
+    highlightOption(selected);
+  }
+
+  function closePicker() {
+    listbox.hidden = true;
+    objectPicker.setAttribute("aria-expanded", "false");
+    objectPicker.removeAttribute("aria-activedescendant");
+    search = "";
+  }
+
+  objectPicker.addEventListener("click", () => listbox.hidden ? openPicker() : closePicker());
+  listbox.addEventListener("mousedown", event => event.preventDefault());
+  objectPicker.addEventListener("blur", closePicker);
+  objectPicker.addEventListener("keydown", event => {
+    if (["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
+      event.preventDefault();
+      const wasClosed = listbox.hidden;
+      if (wasClosed) openPicker();
+      if (event.key === "Home") highlightOption(0);
+      if (event.key === "End") highlightOption(files.length - 1);
+      if (!wasClosed && event.key === "ArrowUp") highlightOption(active - 1);
+      if (!wasClosed && event.key === "ArrowDown") highlightOption(active + 1);
+    } else if (!listbox.hidden && ["Enter", " "].includes(event.key)) {
+      event.preventDefault();
+      selectFile(active, true);
+      closePicker();
+    } else if (!listbox.hidden && event.key === "Escape") {
+      event.preventDefault();
+      closePicker();
+    } else if (event.key.length === 1 && event.key !== " " && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      if (listbox.hidden) openPicker();
+      const now = Date.now();
+      search = (now - lastTyped > 700 ? "" : search) + event.key.toLocaleLowerCase();
+      lastTyped = now;
+      const index = files.findIndex(file => file.pickerLabel.toLocaleLowerCase().split(".").some(part => part.startsWith(search)));
+      if (index >= 0) highlightOption(index);
+    }
+  });
+  previous.addEventListener("click", () => selectFile(selected - 1, true));
+  next.addEventListener("click", () => selectFile(selected + 1, true));
   for (const bar of bars) bar.addEventListener("input", () => scrollCode(bar.valueAsNumber));
   window.addEventListener("hashchange", followLink);
   new ResizeObserver(measure).observe(changes);

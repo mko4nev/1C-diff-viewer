@@ -251,6 +251,15 @@ def write_source_page(rows, output, *, title, column_titles, adjustable_font=Tru
   scrollbar.addEventListener("input", scrollCode);
   new ResizeObserver(updateScrollbar).observe(comparison);
   updateScrollbar();
+
+  function revealTargetLine() {{
+    const anchor = location.hash.slice(1);
+    if (!/^L[0-9]+$/.test(anchor)) return;
+    document.getElementById(anchor)?.scrollIntoView({{block: "center"}});
+  }}
+
+  window.addEventListener("hashchange", revealTargetLine);
+  requestAnimationFrame(revealTargetLine);
 </script>
 </html>
 """

@@ -28,8 +28,8 @@
   .pager button:hover:not(:disabled) { background: #e7eff9; }
   .pager button:disabled { opacity: .45; }
   #position { min-width: 8ch; text-align: center; color: var(--quiet); white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .scroll-dock, .row, .binary { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .row > :nth-child(2), .scroll-dock > :nth-child(2), .binary > :nth-child(2) { border-left: 3px solid var(--divider); }
+  .row, .binary { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .row > :nth-child(2), .binary > :nth-child(2) { border-left: 3px solid var(--divider); }
   #changes { flex: 1; overflow-y: auto; overflow-x: hidden; min-height: 0; }
   #changes:focus-visible { outline: 2px solid #5274a3; outline-offset: -2px; }
   .section-title { position: sticky; top: 0; z-index: 1; margin: 0; padding: 7px 14px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; background: #edf1f6; border-block: 1px solid var(--edge); }
@@ -47,13 +47,8 @@
   .added { background: #e6f5e9; }
   .indent { background: #f4f8fd; }
   .empty { background: #f0f1f3; }
+__SCROLLBAR_STYLE__
   .scroll-dock { border-top: 1px solid var(--edge); background: var(--panel); padding-right: var(--vertical-scroll-width, 0px); }
-  .scroll-dock > label { display: block; padding: 0 7px; }
-  .horizontal { --thumb: 3px; appearance: none; display: block; width: 100%; height: 18px; margin: 0; background: transparent; }
-  .scroll-dock label:hover .horizontal, .horizontal:focus-visible, .horizontal:active { --thumb: 8px; }
-  .horizontal::-webkit-slider-thumb { appearance: none; width: var(--thumb-width, 40%); height: var(--thumb); border-radius: 5px; background: #858585; transition: height 120ms; }
-  .horizontal::-moz-range-thumb { width: var(--thumb-width, 40%); height: var(--thumb); border: 0; border-radius: 5px; background: #858585; transition: height 120ms; }
-  .horizontal:disabled { visibility: hidden; }
   .note { margin: 0; padding: 8px 14px; color: var(--quiet); background: #fafbfc; overflow-wrap: anywhere; }
   .binary > div { padding: 8px 14px; overflow-wrap: anywhere; }
   .binary ul { padding-left: 20px; }
@@ -90,13 +85,11 @@
     </div>
   </header>
   <div id="changes" tabindex="0" aria-label="Изменения файла"></div>
-  <div class="scroll-dock">
-    <label><input class="horizontal" type="range" min="0" value="0" aria-label="Прокрутить обе версии из левой панели"></label>
-    <label><input class="horizontal" type="range" min="0" value="0" aria-label="Прокрутить обе версии из правой панели"></label>
-  </div>
+  __SCROLLBAR_CONTROLS__
 </main>
 <script type="application/json" id="review-data">__COMMIT_REVIEW_DATA__</script>
 <script>
+__SCROLLBAR_SCRIPT__
   const byId = id => document.getElementById(id);
   const review = JSON.parse(byId("review-data").textContent);
   const root = document.documentElement;
@@ -107,7 +100,7 @@
   const next = byId("next");
   const position = byId("position");
   const changes = byId("changes");
-  const bars = [...document.querySelectorAll(".horizontal")];
+  const horizontal = connectHorizontalScroll(changes, document.querySelector(".scroll-dock"));
 
   byId("subject").textContent = review.subject;
   document.title = review.commit.slice(0, 10) + " · " + review.subject;
@@ -201,27 +194,9 @@
     changes.append(pair);
   }
 
-  function scrollCode(value) {
-    for (const bar of bars) bar.value = value;
-    root.style.setProperty("--code-offset", -value + "px");
-  }
-
   function measure() {
     root.style.setProperty("--vertical-scroll-width", changes.offsetWidth - changes.clientWidth + "px");
-    let overflow = 0;
-    let fraction = 1;
-    for (const window of changes.querySelectorAll(".code-window")) {
-      const width = window.firstElementChild.offsetWidth;
-      overflow = Math.max(overflow, width - window.clientWidth);
-      if (width) fraction = Math.min(fraction, window.clientWidth / width);
-    }
-    const offset = Math.min(bars[0].valueAsNumber, overflow);
-    for (const bar of bars) {
-      bar.max = overflow;
-      bar.disabled = overflow === 0;
-      bar.style.setProperty("--thumb-width", Math.max(24, bar.clientWidth * fraction) + "px");
-    }
-    scrollCode(offset);
+    horizontal.measure();
   }
 
   function scrollToFirstChange() {
@@ -257,7 +232,7 @@
       changes.append(textBlock("p", "Нет изменений для показа.", "note"));
     }
     changes.scrollTop = 0;
-    scrollCode(0);
+    horizontal.set(0);
     measure();
     scrollToFirstChange();
     if (updateLink) history.replaceState(null, "", "#" + new URLSearchParams({file: file.path}));
@@ -336,7 +311,6 @@
   });
   previous.addEventListener("click", () => selectFile(selected - 1, true));
   next.addEventListener("click", () => selectFile(selected + 1, true));
-  for (const bar of bars) bar.addEventListener("input", () => scrollCode(bar.valueAsNumber));
   window.addEventListener("hashchange", followLink);
   new ResizeObserver(measure).observe(changes);
   followLink();

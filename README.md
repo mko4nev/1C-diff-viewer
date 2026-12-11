@@ -22,3 +22,11 @@ python compare_methods.py commit /path/to/repository COMMIT_SHA commit-review.ht
 ```
 
 Откройте полученный HTML-файл в браузере. Он содержит фрагменты исходного кода, поэтому перед отправкой проверьте, кому можно их показать.
+
+### Просмотр модуля BSL
+
+```sh
+python compare_methods.py view Module.bsl module-view.html
+```
+
+На странице отображается весь модуль с подсветкой BSL, номерами строк и размером шрифта 13 px. Ссылки вида `module-view.html#L737` открывают конкретную строку. Параметр `--title` задаёт заголовок страницы.

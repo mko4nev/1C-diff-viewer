@@ -30,3 +30,9 @@ python compare_methods.py view Module.bsl module-view.html
 ```
 
 На странице отображается весь модуль с подсветкой BSL, номерами строк и размером шрифта 13 px. Ссылки вида `module-view.html#L737` открывают конкретную строку. Параметр `--title` задаёт заголовок страницы.
+
+Чтобы отчёт сразу открывался на выбранной строке без фрагмента в URL, укажите её при создании.
+
+```sh
+python compare_methods.py view Module.bsl module-view.html --line 737
+```
